@@ -191,7 +191,7 @@ export class Sim {
     if (!moving) { if (open(this.want)) go(this.want); }
     else if (wx === -p.dx && wy === -p.dy) { p.c = (p.c + p.dx + this.W) % this.W; p.r += p.dy; p.t = 1 - p.t; go(this.want); }
     else if (wx !== p.dx && p.t < 0.15 && open(this.want)) { p.t = 0; go(this.want); } // forgive a slightly late turn
-    this.advance(p, TUNING.pakSpeed * dt, () => {
+    this.advance(p, TUNING.pakSpeed * this.rules.pace * dt, () => {
       this.eat();
       if (open(this.want)) go(this.want); else if (!open([p.dx, p.dy])) go([0, 0]);
     });
@@ -236,7 +236,7 @@ export class Sim {
       if (this.distance(this.pos(g), this.pos(this.pak)) < TUNING.touch) this.grace = TUNING.grace;
     }
     if (g.state === 'home') { if ((g.timer -= dt) > 0) return; g.state = 'leaving'; this.leave(g); }
-    this.advance(g, TUNING.ghostSpeed * dt, () => {
+    this.advance(g, TUNING.ghostSpeed * this.rules.pace * dt, () => {
       if (g.state === 'leaving' && g.r > 7) { this.leave(g); return; }
       g.state = 'out';
       [g.dx, g.dy] = this.choose(g);
@@ -249,7 +249,7 @@ export class Sim {
     const open = ALL.filter(d => this.at(g.c + d[0], g.r + d[1]) === '.');
     const ahead = open.filter(d => d[0] !== -g.dx || d[1] !== -g.dy);
     const options = ahead.length ? ahead : open;
-    const goal = this.target(g);
+    const goal = this.rng() < this.rules.blunder ? null : this.target(g);
     if (!goal) return this.pick(options);
     const away = (d: Dir) => Math.hypot(g.c + d[0] - goal[0], g.r + d[1] - goal[1]);
     return options.reduce((best, d) => (away(d) < away(best) ? d : best));
@@ -262,6 +262,7 @@ export class Sim {
     // Resting spots: the four corners, then the middle of the top and bottom rows
     const corner: [number, number] = g.id < 4 ? [g.id % 2 ? 1 : this.W - 2, g.id < 2 ? 1 : this.H - 2] : [Math.floor(this.W / 2), g.id === 4 ? 1 : this.H - 2];
     if (this.clock % (TUNING.scatter + TUNING.chase) < TUNING.scatter) return corner;
+    if (!this.hunting(g)) return null;
     switch (g.id) {
       case 0: return [pak.c, pak.r]; // Rage: straight at Pak
       case 1: return [pak.c + this.facing[0] * 4, pak.r + this.facing[1] * 4]; // Sly: cuts Pak off
@@ -277,6 +278,12 @@ export class Sim {
       }
       default: return Math.hypot(g.c - pak.c, g.r - pak.r) > 6 ? [pak.c, pak.r] : corner; // Coy: backs away up close
     }
+  }
+
+  /** Only the ghosts closest to Pak are after him. */
+  private hunting(g: Ghost) {
+    const pak = this.pos(this.pak), far = (o: Ghost) => this.distance(this.pos(o), pak), mine = far(g);
+    return this.ghosts.filter(o => o !== g && o.state === 'out' && far(o) < mine).length < this.rules.hunters;
   }
 
   private moveBolt(dt: number) {

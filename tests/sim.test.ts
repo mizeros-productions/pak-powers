@@ -169,6 +169,17 @@ test('a ghost touched after the chains break is deadly again', () => {
   assert.equal(s.phase, 'dying');
 });
 
+test('Pak and the ghosts slow down together: 20% on levels 1 to 5, 10% after', () => {
+  LEVELS.forEach((_, i) => {
+    const s = new Sim(i + 1, undefined, seeded()), pace = i < 5 ? 0.8 : 0.9, g = s.ghosts[0];
+    s.phase = 'play'; s.ghosts.forEach(o => { o.timer = 999; });
+    Object.assign(g, { state: 'out', c: 1, r: 1, dx: 1, dy: 0, t: 0 });
+    Object.assign(s.pak, { dx: 1, dy: 0, t: 0 });
+    s.update(DT);
+    assert.ok(Math.abs(s.pak.t - 5.6 * pace * DT) < 1e-9 && Math.abs(g.t - 4.9 * pace * DT) < 1e-9, `level ${i + 1}`);
+  });
+});
+
 test('three deaths end the game', () => {
   const s = playing();
   for (let i = 0; i < 3; i++) { s.phase = 'play'; drop(s.ghosts[0], s.pak.c, s.pak.r); run(s, 0.02); assert.equal(s.lives, 2 - i); run(s, TUNING.dying + 0.1); }

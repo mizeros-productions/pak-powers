@@ -421,6 +421,12 @@ export const rulesFor = (level: number) => {
   return {
     suited,
     ghostHp: suited ? 2 : 1,
+    /** General speed of the game, for Pak and the ghosts alike (1 = first release). */
+    pace: suited ? 0.9 : 0.8,
+    /** How many ghosts may hunt Pak at once: the others wander, so that he is not surrounded. */
+    hunters: suited ? 3 : 2,
+    /** Chance that a ghost takes a wrong turn at a crossing. */
+    blunder: suited ? 0.15 : 0.25,
     boltSpeed: suited ? 11 : 26,
     duration: suited ? { laser: 7, invisible: 5, freeze: 5 } : { laser: 8, invisible: 6, freeze: 6 },
   };
