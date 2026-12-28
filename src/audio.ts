@@ -1,5 +1,6 @@
 // Original sounds, synthesised on the fly: no audio files. The music is in music.ts.
 import { BATTLE, Band, CINEMA, CLASSIC, MOVIE_START, TRIUMPH, type Tune } from './music.ts';
+import { recall, remember } from './storage.ts';
 
 type Wave = OscillatorType;
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
@@ -8,7 +9,7 @@ export type Track = 'classic' | 'battle' | 'suitUp' | 'victory';
 const TUNES: Record<Track, Tune> = { classic: CLASSIC, battle: BATTLE, suitUp: CINEMA, victory: TRIUMPH };
 
 export class Sound {
-  muted = localStorage.getItem('pak-muted') === '1';
+  muted = recall('pak-muted') === '1';
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private band!: Band;
@@ -33,7 +34,7 @@ export class Sound {
 
   toggleMute() {
     this.muted = !this.muted;
-    localStorage.setItem('pak-muted', this.muted ? '1' : '0');
+    remember('pak-muted', this.muted ? '1' : '0');
     if (this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.5, this.ctx.currentTime, 0.02);
   }
 

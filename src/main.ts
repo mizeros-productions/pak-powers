@@ -2,6 +2,7 @@ import './style.css';
 import { LEVELS } from './game/levels.ts';
 import { DIRS, POWERS, Sim, TUNING, type Dir, type GameEvent, type Power } from './game/sim.ts';
 import { Sound } from './audio.ts';
+import { recall, remember } from './storage.ts';
 import { drawPowerIcon, GHOSTS, POWER_COLOR } from './render/characters.ts';
 import { SuitUpScene, VictoryScene, type Cue, type Cutscene } from './render/cutscene.ts';
 import { View } from './render/view.ts';
@@ -18,6 +19,7 @@ const KEYS: Record<string, Dir> = {
   KeyW: DIRS.up, KeyS: DIRS.down, KeyA: DIRS.left, KeyD: DIRS.right,
 };
 const touch = matchMedia('(pointer: coarse)').matches;
+document.documentElement.classList.toggle('embedded', window.self !== window.top);
 
 type Screen = 'title' | 'playing' | 'cutscene' | 'paused' | 'cleared' | 'over';
 let screen: Screen = 'title';
@@ -25,7 +27,7 @@ let screen: Screen = 'title';
 const firstLevel = import.meta.env.DEV ? Math.min(LEVELS.length, Math.max(1, Number(new URLSearchParams(location.search).get('level')) || 1)) : 1;
 let sim = new Sim(firstLevel);
 let levelIntro = true;
-let high = Number(localStorage.getItem('pak-high')) || 0;
+let high = Number(recall('pak-high')) || 0;
 let clearIn = 0;
 let movie: Cutscene | null = null;
 let afterMovie = () => {};
@@ -86,7 +88,7 @@ function handle(e: GameEvent) {
 
 function finish(result: 'over' | 'cleared') {
   show(result);
-  if (sim.score > high) { high = sim.score; localStorage.setItem('pak-high', String(high)); }
+  if (sim.score > high) { high = sim.score; remember('pak-high', String(high)); }
 }
 
 function playMovie(next: Cutscene, then: () => void) {
@@ -184,7 +186,8 @@ $('#skip').addEventListener('click', e => { (e.currentTarget as HTMLElement).blu
 $('#pause').addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); pause(); });
 $('#mute').addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); sound.unlock(); sound.toggleMute(); muteLabel(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
-addEventListener('blur', pause);
+// Focus may flicker when a host page hands it over: only pause if it is really gone
+addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) pause(); }, 150));
 
 $('#guide').append(...POWERS.map(p => {
   const li = document.createElement('li'), img = document.createElement('img'), text = document.createElement('div'), name = document.createElement('b');
