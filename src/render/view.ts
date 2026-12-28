@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { POWERS, type GameEvent, type Power, type Sim } from '../game/sim.ts';
-import { GHOSTS, makeFruit, makeGhost, makePak, makePickup, type GhostModel, type Mood } from './characters.ts';
+import { GHOSTS, POWER_COLOR, makeFruit, makeGhost, makePak, makePickup, type GhostModel, type Mood } from './characters.ts';
 import type { Cutscene } from './cutscene.ts';
 import { disposeTree, haloMaterial } from './fx.ts';
 import { buildMaze } from './maze.ts';
 
 const TILT = 0.44; // camera angle: enough to see the wall sides while staying a 2D game
 const PAK_SCALE = 1.12;
-const MIN_CELL = 26; // px: below this the camera zooms in and follows Pak (phones)
+export const POWER_NAME: Record<Power, string> = { laser: 'LASER', invisible: 'INVISIBILITY', freeze: 'FREEZE' };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 /** A costume flying off its ghost, with the shock wave it leaves behind. */
@@ -25,6 +25,8 @@ export class View {
   private stage: Stage | null = null;
   private scenery: Cutscene | null = null;
   private focus = { x: 0, y: 0 };
+  /** The HUD has its own space on small screens: the maze can fill the whole canvas. */
+  tight = false;
   private snap = true;
   private shake = 0;
   private tuning = { time: 0, frames: 0, before: 0, done: false };
@@ -73,6 +75,7 @@ export class View {
 
   handle(e: GameEvent) {
     this.stage?.handle(e);
+    if (e.type === 'power') { const p = this.stage!.sim.pos(this.stage!.sim.pak); this.popup(p.x, p.y, `${POWER_NAME[e.power]}!`, POWER_COLOR[e.power]); }
     if (e.type === 'kill' || e.type === 'fruit') this.popup(e.x, e.y, `${e.points}`);
     if (e.type === 'strip') this.popup(e.x, e.y, 'SUIT OFF!');
     if (e.type === 'kill' || e.type === 'strip') this.shake = 0.16;
@@ -99,34 +102,35 @@ export class View {
     const mean = q.time / q.frames, ratio = this.renderer.getPixelRatio();
     q.time = q.frames = 0;
     if (q.before && mean > q.before * 0.9) { this.renderer.setPixelRatio(ratio / 0.8); q.done = true; return; }
-    if (mean < 1 / 50 || ratio * 0.8 < 0.7) { q.before = 0; return; }
+    if (mean < 1 / 50 || ratio * 0.8 < (devicePixelRatio >= 1.5 ? 1 : 0.7)) { q.before = 0; return; }
     q.before = mean;
     this.renderer.setPixelRatio(ratio * 0.8);
   }
 
-  private popup(c: number, r: number, text: string) {
+  private popup(c: number, r: number, text: string, color = '') {
     const el = document.createElement('span'), v = this.stage!.at(c, r, 0.6).project(this.cam);
     el.textContent = text;
-    el.style.left = `${(v.x + 1) * 50}%`;
+    el.style.color = color;
     el.style.top = `${(1 - v.y) * 50}%`;
     el.addEventListener('animationend', () => el.remove());
     this.labels.append(el);
+    // Keep the whole word on screen
+    const w = this.box.clientWidth, half = el.offsetWidth / 2 + 4;
+    el.style.left = `${THREE.MathUtils.clamp((v.x + 1) * w / 2, Math.min(half, w / 2), Math.max(w - half, w / 2))}px`;
   }
 
-  private moveCamera({ sim, pak }: Stage, dt: number) {
+  private moveCamera(stage: Stage, dt: number) {
+    const { sim, pak } = stage;
     const w = this.box.clientWidth, h = this.box.clientHeight, aspect = w / h;
-    // Fit the whole maze (up to 21 columns); on small screens keep cells readable and follow Pak instead
-    const fitW = Math.min(sim.W, 21) + 1.4, fitH = sim.H + 2.6;
-    const vw = Math.min(Math.max(fitW, fitH * aspect), Math.max(w / MIN_CELL, 12)), vh = vw / aspect;
-    const limit = (size: number, seen: number) => Math.max(0, (size - seen) / 2);
-    const lx = limit(sim.W + 0.8, vw), mazeH = sim.H * Math.cos(TILT), ly = vh >= mazeH + 3 ? 0 : limit(mazeH + 5, vh);
-    const x = THREE.MathUtils.clamp(pak.root.position.x, -lx, lx), y = THREE.MathUtils.clamp(pak.root.position.y, -ly, ly);
+    // Always fit the full height and up to 21 columns, so that every nearby power-up can be seen; wide mazes scroll sideways
+    const fitW = Math.min(sim.W, 21) + (this.tight ? 0.6 : 1.4), fitH = sim.H + (this.tight ? -0.2 : 2.6), vw = Math.max(fitW, fitH * aspect);
+    const lx = Math.max(0, (sim.W + 0.8 - vw) / 2), x = THREE.MathUtils.clamp(pak.root.position.x, -lx, lx);
     const k = this.snap ? 1 : 1 - Math.exp(-dt * 6);
     this.snap = false;
     this.focus.x += (x - this.focus.x) * k;
-    this.focus.y += (y - this.focus.y) * k;
     this.shake *= Math.exp(-dt * 9);
     const s = calm.matches ? 0 : this.shake, fx = this.focus.x + (Math.random() - 0.5) * s, fy = this.focus.y + (Math.random() - 0.5) * s;
+    stage.zoom = THREE.MathUtils.clamp(28 * vw / w, 1, 1.6); // power-ups and fruit stay readable when cells are tiny
     this.frameCamera(vw, fx, fy, TILT, this.focus.x, this.focus.y);
   }
 
@@ -155,6 +159,7 @@ class Stage {
   readonly root = new THREE.Group();
   readonly pak = makePak();
   readonly sim: Sim;
+  zoom = 1;
   private ghosts: GhostModel[];
   private dots: THREE.InstancedMesh;
   private halos: THREE.InstancedMesh;
@@ -229,11 +234,12 @@ class Stage {
     sim.slots.forEach((s, i) => { for (const p of POWERS) {
       const o = this.slots[i][p];
       o.visible = s.refill <= 0 && s.power === p;
-      o.position.z = 0.42 + Math.sin(t * 3 + i) * 0.08;
+      o.position.z = 0.42 + (this.zoom - 1) * 1.2 + Math.sin(t * 3 + i) * 0.08;
+      o.scale.setScalar(this.zoom);
       o.rotation.y = Math.sin(t * 2 + i) * 0.35;
     } });
     this.fruit.visible = !!sim.fruit && (sim.fruit.left > 2 || Math.sin(t * 16) > -0.2);
-    if (sim.fruit) { this.fruit.position.copy(this.at(sim.fruit.c, sim.fruit.r, 0.45)); this.fruit.rotation.y = Math.sin(t * 2) * 0.5; }
+    if (sim.fruit) { this.fruit.position.copy(this.at(sim.fruit.c, sim.fruit.r, 0.45 + (this.zoom - 1) * 1.2)); this.fruit.scale.setScalar(this.zoom); this.fruit.rotation.y = Math.sin(t * 2) * 0.5; }
     if (sim.dots.size !== this.dotCount) this.updateDots();
     this.bolt.visible = !!sim.bolt;
     if (sim.bolt) {

@@ -10,21 +10,23 @@
 </head>
 <body>
   <main id="game">
-    <canvas id="canvas"></canvas>
-    <div id="labels" aria-hidden="true"></div>
+    <div id="stage">
+      <canvas id="canvas"></canvas>
+      <div id="labels" aria-hidden="true"></div>
+      <p id="banner" role="status"></p>
+    </div>
     <div id="hud">
       <div class="stat"><span>SCORE</span><b id="score">0</b></div>
       <div class="stat mid"><span>LEVEL</span><b id="level">1</b></div>
       <div class="stat right"><span>HIGH SCORE</span><b id="high">0</b></div>
       <div id="lives" role="img"></div>
-      <div id="power"><b></b><div><u></u></div></div>
+      <div id="power"><img alt=""><b></b><div><u></u></div></div>
       <div id="buttons">
         <button id="mute" type="button"></button>
         <button id="pause" type="button">PAUSE</button>
       </div>
     </div>
     <button id="fire" type="button" hidden>FIRE</button>
-    <p id="banner" role="status"></p>
     <div id="caption" hidden><b></b><p></p></div>
     <button id="skip" type="button" hidden></button>
     <section id="overlay">

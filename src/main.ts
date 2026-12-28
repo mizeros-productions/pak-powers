@@ -5,20 +5,17 @@ import { Sound } from './audio.ts';
 import { recall, remember } from './storage.ts';
 import { drawPowerIcon, GHOSTS, POWER_COLOR } from './render/characters.ts';
 import { SuitUpScene, VictoryScene, type Cue, type Cutscene } from './render/cutscene.ts';
-import { View } from './render/view.ts';
+import { POWER_NAME, View } from './render/view.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
-const POWER_TEXT: Record<Power, [string, string]> = {
-  laser: ['LASER', 'Zap a ghost'],
-  invisible: ['INVISIBILITY', 'Slip through ghosts'],
-  freeze: ['FREEZE', 'Chain ghosts and eat them'],
-};
+const POWER_HELP: Record<Power, string> = { laser: 'Zap a ghost', invisible: 'Slip through ghosts', freeze: 'Chain ghosts and eat them' };
+const POWER_ICON = Object.fromEntries(POWERS.map(p => [p, drawPowerIcon(p).toDataURL()])) as Record<Power, string>;
 const KEYS: Record<string, Dir> = {
   // Physical positions, so WASD is ZQSD on a French keyboard
   ArrowUp: DIRS.up, ArrowDown: DIRS.down, ArrowLeft: DIRS.left, ArrowRight: DIRS.right,
   KeyW: DIRS.up, KeyS: DIRS.down, KeyA: DIRS.left, KeyD: DIRS.right,
 };
-const touch = matchMedia('(pointer: coarse)').matches;
+let touch = matchMedia('(pointer: coarse)').matches;
 document.documentElement.classList.toggle('embedded', window.self !== window.top);
 
 type Screen = 'title' | 'playing' | 'cutscene' | 'paused' | 'cleared' | 'over';
@@ -32,16 +29,23 @@ let clearIn = 0;
 let movie: Cutscene | null = null;
 let afterMovie = () => {};
 const sound = new Sound();
-const view = new View($<HTMLCanvasElement>('#canvas'), $('#game'), $('#labels'));
+const view = new View($<HTMLCanvasElement>('#canvas'), $('#stage'), $('#labels'));
+// Small screens and touch screens get the layout with separate areas for the maze and the controls
+function layout() { document.documentElement.classList.toggle('compact', (view.tight = touch || innerWidth < 600 || innerHeight < 500)); }
+layout();
+addEventListener('resize', layout);
 view.load(sim);
 
 // ---- Screens ----
 const fmt = (n: number) => n.toLocaleString('en-US');
 function show(next: Screen) {
   screen = next;
+  $('#game').classList.toggle('film', !!movie);
+  $('#game').style.background = movie ? '' : sim.level.theme.bg;
   $('#overlay').hidden = next === 'playing' || next === 'cutscene';
   $('#hud').hidden = next === 'title' || next === 'cutscene';
   $('#skip').hidden = next !== 'cutscene';
+  $('#skip').textContent = touch ? 'SKIP' : 'PRESS ENTER TO SKIP';
   $('#caption').hidden = true;
   const title = next === 'title';
   $('h1').hidden = $('#guide').hidden = !title;
@@ -125,8 +129,8 @@ function nextLevel() {
 
 function startNext() {
   movie = null;
-  show('playing');
   sim = new Sim(sim.levelNumber + 1, { score: sim.score, lives: sim.lives });
+  show('playing');
   view.load(sim);
   levelIntro = true;
   sound.ready();
@@ -147,7 +151,9 @@ function hud() {
   el.classList.toggle('on', !!sim.power);
   if (sim.power) {
     el.style.setProperty('--p', POWER_COLOR[sim.power]);
-    el.querySelector('b')!.textContent = POWER_TEXT[sim.power][0];
+    el.querySelector('b')!.textContent = POWER_NAME[sim.power];
+    const icon = el.querySelector('img')!;
+    if (icon.src !== POWER_ICON[sim.power]) icon.src = POWER_ICON[sim.power];
     el.querySelector('u')!.style.transform = `scaleX(${sim.powerLeft / sim.powerTotal})`;
   }
   $('#fire').hidden = !(touch && screen === 'playing' && sim.power === 'laser');
@@ -168,6 +174,8 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyP' || e.code === 'Escape') { if (screen === 'paused') confirm(); else pause(); }
   if (e.key.toLowerCase() === 'm') { sound.toggleMute(); muteLabel(); }
 });
+// Some phones and hybrid laptops do not announce their touch screen: believe the first finger
+addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !touch) { touch = true; layout(); show(screen); } }, true);
 let from: { id: number; x: number; y: number } | null = null;
 $('#game').addEventListener('pointerdown', e => { if (!(e.target as HTMLElement).closest('button')) from = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
 addEventListener('pointermove', e => {
@@ -180,7 +188,6 @@ addEventListener('pointermove', e => {
 for (const type of ['pointerup', 'pointercancel'] as const) addEventListener(type, e => { if (from?.id === e.pointerId) from = null; });
 $('#fire').addEventListener('pointerdown', e => { e.preventDefault(); sim.shoot(); });
 $('#start').addEventListener('click', confirm);
-$('#skip').textContent = touch ? 'SKIP' : 'PRESS ENTER TO SKIP';
 $('#skip').addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); endMovie(); });
 // Buttons give the focus back so that Space and Enter keep driving the game
 $('#pause').addEventListener('click', e => { (e.currentTarget as HTMLElement).blur(); pause(); });
@@ -191,11 +198,11 @@ addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) paus
 
 $('#guide').append(...POWERS.map(p => {
   const li = document.createElement('li'), img = document.createElement('img'), text = document.createElement('div'), name = document.createElement('b');
-  img.src = drawPowerIcon(p).toDataURL();
+  img.src = POWER_ICON[p];
   img.alt = '';
-  name.textContent = POWER_TEXT[p][0];
+  name.textContent = POWER_NAME[p];
   name.style.color = POWER_COLOR[p];
-  text.append(name, document.createElement('br'), POWER_TEXT[p][1]);
+  text.append(name, document.createElement('br'), POWER_HELP[p]);
   li.append(img, text);
   return li;
 }));
